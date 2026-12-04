@@ -1,0 +1,76 @@
+# Every pull request gets its own Worker and its own D1 database, so previews never touch production data.
+name: Preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  preview:
+    # Forks cannot read repository secrets.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NAME: metrix-pr-${{ github.event.pull_request.number }}
+    steps:
+      - name: Check Cloudflare credentials
+        id: creds
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set, skipping"; fi
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.ok == 'true'
+        with: { node-version: 22, cache: npm }
+      - if: steps.creds.outputs.ok == 'true'
+        run: npm ci
+      - if: steps.creds.outputs.ok == 'true'
+        run: npm run build
+      - name: Create the preview database if needed
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          npx wrangler d1 list --json | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(l.some(d=>d.name===process.env.NAME)?0:1)' \
+            || npx wrangler d1 create "$NAME"
+          npx wrangler d1 list --json | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(l.find(d=>d.name===process.env.NAME).uuid)' > /tmp/dbid
+      - name: Generate config
+        if: steps.creds.outputs.ok == 'true'
+        run: node scripts/cf-config.mjs "$NAME" "$NAME" "$(cat /tmp/dbid)" > /tmp/wrangler.preview.jsonc
+      - name: Migrate and deploy
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          npx wrangler d1 migrations apply "$NAME" --remote -c /tmp/wrangler.preview.jsonc
+          npx wrangler deploy -c /tmp/wrangler.preview.jsonc
+      - name: Set the bootstrap token
+        if: steps.creds.outputs.ok == 'true'
+        env:
+          TOKEN: ${{ secrets.PREVIEW_BOOTSTRAP_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "Add a PREVIEW_BOOTSTRAP_TOKEN repository secret" ; exit 1; }
+          printf '%s' "$TOKEN" | npx wrangler secret put BOOTSTRAP_TOKEN -c /tmp/wrangler.preview.jsonc
+      - name: Look up the workers.dev subdomain
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          curl -sf -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" \
+            | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).result.subdomain)' > /tmp/subdomain || echo '<your-subdomain>' > /tmp/subdomain
+          echo "SUBDOMAIN=$(cat /tmp/subdomain)" >> "$GITHUB_ENV"
+      - name: Comment the URL
+        if: steps.creds.outputs.ok == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const url = `https://${process.env.NAME}.${process.env.SUBDOMAIN}.workers.dev`;
+            const marker = '<!-- metrix-preview -->';
+            const body = `${marker}\nPreview deployed as Worker \`${process.env.NAME}\` with its own empty D1 database. Open it at ${url}. Sign in by running setup with the PREVIEW_BOOTSTRAP_TOKEN secret.`;
+            const { data: comments } = await github.rest.issues.listComments({ ...context.repo, issue_number: context.issue.number });
+            const existing = comments.find((c) => c.body?.includes(marker));
+            if (existing) await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            else await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });

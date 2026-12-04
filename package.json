@@ -1,0 +1,41 @@
+{
+  "name": "metrix",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "wrangler dev",
+    "dev:web": "vite",
+    "build": "vite build",
+    "check": "tsc -p . && svelte-check --tsconfig ./web/tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "tsx test/e2e.ts",
+    "deploy": "npm run build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply metrix --local",
+    "db:migrate:remote": "wrangler d1 migrations apply metrix --remote"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/snowskeleton/Metrix.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/snowskeleton/Metrix/issues"
+  },
+  "homepage": "https://github.com/snowskeleton/Metrix#readme",
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.4",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261202.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  },
+  "private": true
+}
