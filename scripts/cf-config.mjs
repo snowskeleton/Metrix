@@ -14,9 +14,10 @@ const text = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8')
   .join('\n');
 const cfg = JSON.parse(text);
 cfg.name = name;
-cfg.d1_databases = [{ ...cfg.d1_databases[0], database_name: dbName, database_id: dbId, migrations_dir: new URL('../migrations', import.meta.url).pathname }];
+cfg.d1_databases = [{ ...cfg.d1_databases[0], database_name: dbName, database_id: dbId }];
 // Previews must not run the nightly cleanup against their throwaway data.
 cfg.triggers = { crons: [] };
+cfg.rules = [{ type: 'Text', globs: [new URL('../**/*.sql', import.meta.url).pathname], fallthrough: true }];
 cfg.main = new URL('../src/worker/index.ts', import.meta.url).pathname;
 cfg.assets.directory = new URL('../dist/web', import.meta.url).pathname;
 delete cfg.$schema;

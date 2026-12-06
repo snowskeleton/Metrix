@@ -47,7 +47,6 @@ jobs:
       - name: Migrate and deploy
         if: steps.creds.outputs.ok == 'true'
         run: |
-          npx wrangler d1 migrations apply "$NAME" --remote -c /tmp/wrangler.preview.jsonc
           npx wrangler deploy -c /tmp/wrangler.preview.jsonc
       - name: Set the bootstrap token
         if: steps.creds.outputs.ok == 'true'

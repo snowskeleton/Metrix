@@ -8,9 +8,7 @@
     "check": "tsc -p . && svelte-check --tsconfig ./web/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "tsx test/e2e.ts",
-    "deploy": "npm run build && wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply metrix --local",
-    "db:migrate:remote": "wrangler d1 migrations apply metrix --remote"
+    "deploy": "npm run build && wrangler deploy"
   },
   "repository": {
     "type": "git",
@@ -29,6 +27,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261202.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^26.6.11",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "tsx": "^4.23.15",

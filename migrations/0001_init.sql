@@ -1,6 +1,6 @@
 -- Metrix schema. D1 is SQLite: timestamps are integer epoch milliseconds.
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL DEFAULT '',
@@ -11,17 +11,17 @@ CREATE TABLE users (
 );
 
 -- Browser logins. Only the SHA-256 of the session token is stored.
-CREATE TABLE login_sessions (
+CREATE TABLE IF NOT EXISTS login_sessions (
   token_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   user_agent TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX idx_login_sessions_user ON login_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_login_sessions_user ON login_sessions(user_id);
 
 -- API tokens for agents and scripts. Only the SHA-256 of the token is stored.
-CREATE TABLE api_tokens (
+CREATE TABLE IF NOT EXISTS api_tokens (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
@@ -34,9 +34,9 @@ CREATE TABLE api_tokens (
   created_at INTEGER NOT NULL,
   revoked_at INTEGER
 );
-CREATE INDEX idx_api_tokens_user ON api_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
 
-CREATE TABLE apps (
+CREATE TABLE IF NOT EXISTS apps (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   app_key TEXT NOT NULL UNIQUE,       -- the value SDKs send in the App-Key header
@@ -45,24 +45,24 @@ CREATE TABLE apps (
   deleted_at INTEGER
 );
 
-CREATE TABLE app_members (
+CREATE TABLE IF NOT EXISTS app_members (
   app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role TEXT NOT NULL CHECK (role IN ('admin','editor','viewer')),
   created_at INTEGER NOT NULL,
   PRIMARY KEY (app_id, user_id)
 );
-CREATE INDEX idx_app_members_user ON app_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_app_members_user ON app_members(user_id);
 
 -- Per-app, per-day salt used to hash visitors into anonymous user ids.
-CREATE TABLE app_salts (
+CREATE TABLE IF NOT EXISTS app_salts (
   app_id TEXT NOT NULL,
   day TEXT NOT NULL,                  -- YYYY-MM-DD (UTC)
   salt TEXT NOT NULL,
   PRIMARY KEY (app_id, day)
 );
 
-CREATE TABLE events (
+CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   app_id TEXT NOT NULL,
   is_debug INTEGER NOT NULL DEFAULT 0,
@@ -84,11 +84,11 @@ CREATE TABLE events (
   string_props TEXT NOT NULL DEFAULT '{}',
   numeric_props TEXT NOT NULL DEFAULT '{}'
 );
-CREATE INDEX idx_events_app_ts ON events(app_id, is_debug, ts);
-CREATE INDEX idx_events_session ON events(app_id, session_id, ts);
+CREATE INDEX IF NOT EXISTS idx_events_app_ts ON events(app_id, is_debug, ts);
+CREATE INDEX IF NOT EXISTS idx_events_session ON events(app_id, session_id, ts);
 
 -- One row per session, maintained on ingest so session views never scan events.
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
   app_id TEXT NOT NULL,
   session_id TEXT NOT NULL,
   is_debug INTEGER NOT NULL DEFAULT 0,
@@ -104,9 +104,9 @@ CREATE TABLE sessions (
   region_name TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (app_id, session_id)
 );
-CREATE INDEX idx_sessions_last ON sessions(app_id, is_debug, last_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_last ON sessions(app_id, is_debug, last_at);
 
-CREATE TABLE errors (
+CREATE TABLE IF NOT EXISTS errors (
   id TEXT PRIMARY KEY,
   app_id TEXT NOT NULL,
   is_debug INTEGER NOT NULL DEFAULT 0,
@@ -123,9 +123,9 @@ CREATE TABLE errors (
   severity TEXT NOT NULL DEFAULT '',
   kind TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX idx_errors_app_ts ON errors(app_id, is_debug, ts);
+CREATE INDEX IF NOT EXISTS idx_errors_app_ts ON errors(app_id, is_debug, ts);
 
-CREATE TABLE feature_flags (
+CREATE TABLE IF NOT EXISTS feature_flags (
   id TEXT PRIMARY KEY,
   app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
   key TEXT NOT NULL,
@@ -136,7 +136,7 @@ CREATE TABLE feature_flags (
 );
 
 -- Who did what, through the GUI or an agent. Never holds secrets.
-CREATE TABLE audit_log (
+CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER NOT NULL,
   user_id TEXT,
@@ -146,4 +146,4 @@ CREATE TABLE audit_log (
   target TEXT NOT NULL DEFAULT '',
   detail TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX idx_audit_ts ON audit_log(ts);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
