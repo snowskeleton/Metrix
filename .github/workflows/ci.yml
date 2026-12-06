@@ -20,7 +20,6 @@ jobs:
       - name: End-to-end tests against a local Worker
         run: |
           echo "BOOTSTRAP_TOKEN=test-bootstrap-secret" > .dev.vars
-          npx wrangler d1 migrations apply metrix --local
           npx wrangler dev --local --port 8787 > /tmp/dev.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8787/health && break; sleep 2; done
           BASE_URL=http://localhost:8787 npm run test:e2e || { cat /tmp/dev.log; exit 1; }

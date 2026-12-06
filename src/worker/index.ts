@@ -5,6 +5,7 @@ import type { Env, HonoEnv } from './types';
 import { HttpError } from './lib/http';
 import { handleMcp } from './mcp';
 import { runCleanup } from './cleanup';
+import { ensureMigrated } from './migrate';
 import ingest from './routes/ingest';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
@@ -14,6 +15,12 @@ import statsRoutes from './routes/stats';
 const app = new OpenAPIHono<HonoEnv>();
 
 app.get('/health', (c) => c.json({ ok: true }));
+
+// Every other route needs the schema.
+app.use('*', async (c, next) => {
+  await ensureMigrated(c.env.DB);
+  await next();
+});
 
 // Aptabase SDK endpoints (public, App-Key authenticated, CORS open).
 app.route('/', ingest as any);
@@ -78,5 +85,5 @@ app.onError((err, c) => {
 
 export default {
   fetch: (req: Request, env: Env, ctx: ExecutionContext) => app.fetch(req, env, ctx),
-  scheduled: (_e: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(runCleanup(env.DB)),
+  scheduled: (_e: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(ensureMigrated(env.DB).then(() => runCleanup(env.DB))),
 };

@@ -18,40 +18,31 @@ An Aptabase-compatible analytics server that runs entirely on Cloudflare Workers
 
 ## Deploy
 
-1. Create the database and put its id in `wrangler.jsonc`:
-   ```sh
-   npx wrangler d1 create metrix
-   ```
-2. Set the first-run secret (a long random string; you type it once on the setup screen):
-   ```sh
-   npx wrangler secret put BOOTSTRAP_TOKEN
-   ```
-3. Build and deploy:
-   ```sh
-   npm ci
-   npm run db:migrate:remote
-   npm run deploy
-   ```
-4. Open the Worker URL, enter the bootstrap token and create the owner account. After that the bootstrap token does nothing.
-5. Create an app, copy its key, and point an Aptabase SDK at your Worker:
+No Cloudflare setup beyond the project itself. The database is created on first deploy and the Worker applies its own schema on its first request.
+
+1. In Cloudflare: Workers & Pages > Create > Import a repository, and pick this repo. The defaults work (build command `npm ci && npm run build`, deploy command `npx wrangler deploy`).
+2. Add one secret to the Worker: `BOOTSTRAP_TOKEN` (any long random string).
+3. Open the Worker URL, enter the bootstrap token and create the owner account. After that the token does nothing.
+4. Create an app, copy its key, and point an Aptabase SDK at your Worker:
    ```js
    import { init } from '@aptabase/web';
    init('A-SH-1234567890', { host: 'https://metrix.<you>.workers.dev' });
    ```
    Keys look like `A-SH-<10 digits>`. The `SH` region tells SDKs to require a `host` option.
 
-Optional: attach a custom domain in the Cloudflare dashboard. Nothing in the app depends on the hostname.
+The repo holds no account ids or secrets, so it can be public. Schema changes go in `migrations/` and are applied automatically after the next deploy.
 
 ## CI and previews (GitHub Actions)
 
-Add these repository secrets: `CLOUDFLARE_API_TOKEN` (permissions: Workers Scripts Edit, D1 Edit, Account Settings Read), `CLOUDFLARE_ACCOUNT_ID`, `PREVIEW_BOOTSTRAP_TOKEN`.
+Production deploys come from Cloudflare's own Git integration (above), not from GitHub Actions.
+
+Repository secrets for previews: `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit, D1 Edit, Account Settings Read), `CLOUDFLARE_ACCOUNT_ID`, `PREVIEW_BOOTSTRAP_TOKEN`.
 
 - `ci.yml`: type check, unit tests, build, bundle dry run, and the full end-to-end suite against a local Worker on every PR and push.
-- `preview.yml`: every PR deploys its own Worker (`metrix-pr-<n>`) with its own empty D1 database and comments the URL. Previews never see production data.
+- `preview.yml`: every PR from this repo deploys its own Worker (`metrix-pr-<n>`) with its own empty D1 database and comments the URL. Previews never see production data.
 - `preview-cleanup.yml`: deletes the preview Worker and database when the PR closes.
-- `deploy.yml`: pushes to `main` apply migrations and deploy production.
 
-Without the secrets, the Cloudflare workflows skip themselves.
+Without the secrets, the preview workflows skip themselves.
 
 ## Using the API
 
@@ -117,7 +108,6 @@ If volume grows well beyond that, the usual next step is Workers Analytics Engin
 npm ci
 cp .dev.vars.example .dev.vars
 npm run build
-npx wrangler d1 migrations apply metrix --local
 npm run dev                    # Worker + built UI on :8787
 npm run dev:web                # Vite on :5173, proxying /api to :8787
 npm run check && npm test      # types, unit tests

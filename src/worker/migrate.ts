@@ -1,0 +1,32 @@
+// Applies D1 migrations on the first request after a deploy, so a fresh Cloudflare
+// project needs no manual `wrangler d1 migrations apply` step.
+import { statements } from './lib/sqlsplit';
+import m0001 from '../../migrations/0001_init.sql';
+
+// Add each new file in /migrations here, in order. test/unit/migrations.test.ts fails if one is missing.
+export const MIGRATIONS: [name: string, sql: string][] = [['0001_init', m0001]];
+
+export async function migrate(db: D1Database): Promise<void> {
+  await db.prepare('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)').run();
+  const { results } = await db.prepare('SELECT name FROM _migrations').all<{ name: string }>();
+  const done = new Set(results.map((r) => r.name));
+  for (const [name, sql] of MIGRATIONS) {
+    if (done.has(name)) continue;
+    // Migrations are written to be re-runnable (IF NOT EXISTS), so two isolates racing here is harmless.
+    await db.batch([
+      ...statements(sql).map((s) => db.prepare(s)),
+      db.prepare('INSERT OR IGNORE INTO _migrations (name, applied_at) VALUES (?, ?)').bind(name, Date.now()),
+    ]);
+  }
+}
+
+let pending: Promise<void> | null = null;
+
+/** Runs once per isolate. A failure is not cached, so the next request retries. */
+export function ensureMigrated(db: D1Database): Promise<void> {
+  pending ??= migrate(db).catch((e) => {
+    pending = null;
+    throw e;
+  });
+  return pending;
+}
