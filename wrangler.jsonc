@@ -16,5 +16,9 @@
   // The Worker applies migrations/ itself on its first request.
   "d1_databases": [{ "binding": "DB", "database_name": "metrix" }],
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  // Workers Builds runs `wrangler preview` for non-production branches and refuses to without this block.
+  // No preview_urls on purpose: a Cloudflare preview would share the production database, so PR previews
+  // come from the preview.yml workflow instead, which gives each PR its own database.
+  "previews": {},
   "triggers": { "crons": ["17 3 * * *"] }
 }
