@@ -10,6 +10,11 @@ export async function migrate(db: D1Database): Promise<void> {
   await db.prepare('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)').run();
   const { results } = await db.prepare('SELECT name FROM _migrations').all<{ name: string }>();
   const done = new Set(results.map((r) => r.name));
+  if (!done.size) {
+    // Wrangler reuses a D1 database by name; refuse to build on top of someone else's schema.
+    const foreign = await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'users'").first();
+    if (foreign) throw new Error('The bound D1 database already has a users table that Metrix did not create. Bind an empty database.');
+  }
   for (const [name, sql] of MIGRATIONS) {
     if (done.has(name)) continue;
     // Migrations are written to be re-runnable (IF NOT EXISTS), so two isolates racing here is harmless.
