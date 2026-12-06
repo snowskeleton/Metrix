@@ -13,8 +13,9 @@
     "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/health", "/llms.txt"]
   },
   // No database_id on purpose: wrangler creates the D1 database on first deploy and reuses it after.
+  // Reuse is by name, so the name is specific to avoid adopting some other project's "metrix" database.
   // The Worker applies migrations/ itself on its first request.
-  "d1_databases": [{ "binding": "DB", "database_name": "metrix" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "metrix-analytics" }],
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   // Workers Builds runs `wrangler preview` for non-production branches and refuses to without this block.
   // No preview_urls on purpose: a Cloudflare preview would share the production database, so PR previews
