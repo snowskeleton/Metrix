@@ -1,9 +1,10 @@
-import { deleteCookie, setCookie } from 'hono/cookie';
-import { audit, SESSION_COOKIE, SESSION_TTL_MS } from '../lib/auth';
-import { hashPassword, newSecret, sha256Hex, timingSafeEqual, verifyPassword } from '../lib/crypto';
+import { deleteCookie, getCookie } from 'hono/cookie';
+import { audit, SESSION_COOKIE, setSessionCookie } from '../lib/auth';
+import { hashPassword, timingSafeEqual, verifyPassword } from '../lib/crypto';
 import { badRequest, conflict, forbidden, HttpError } from '../lib/http';
 import { newId } from '../lib/ids';
 import { ALL_PERMISSIONS, APP_ROLE_PERMISSIONS, GLOBAL_ROLE_PERMISSIONS, SESSION_ONLY_PERMISSIONS, appPermissions, globalPermissions, requireSession } from '../lib/perms';
+import { createSession, offerToken } from '../lib/session';
 import { api, jsonBody, jsonOk, newRouter, z } from './util';
 
 const UserSchema = z
@@ -47,12 +48,8 @@ function fail(key: string) {
 }
 
 async function startSession(c: any, userId: string) {
-  const token = newSecret('mts');
-  const now = Date.now();
-  await c.env.DB.prepare('INSERT INTO login_sessions (token_hash, user_id, created_at, expires_at, user_agent) VALUES (?,?,?,?,?)')
-    .bind(await sha256Hex(token), userId, now, now + SESSION_TTL_MS, (c.req.header('User-Agent') ?? '').slice(0, 200))
-    .run();
-  setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure: new URL(c.req.url).protocol === 'https:', sameSite: 'Strict', path: '/', maxAge: SESSION_TTL_MS / 1000 });
+  const token = await createSession(c.env.DB, userId, c.req.header('User-Agent') ?? '');
+  setSessionCookie(c, token);
   return token;
 }
 
@@ -144,16 +141,40 @@ router.openapi(
 router.openapi(
   api({
     method: 'post',
+    path: '/api/v1/auth/refresh',
+    operationId: 'refreshSession',
+    summary: 'Replace the session token and extend the session',
+    description:
+      'For apps that keep a session token (mts_...). Call it about once a day, save the new token, then use it. ' +
+      'The old token stops working shortly after the new one is first used, so if the answer gets lost, keep using the old one and call this again. ' +
+      'Using a replaced token later ends the session. A session ends after 90 days without a refresh. Browsers get a new cookie by themselves.',
+    tags: ['Auth'],
+    mcp: false,
+    responses: jsonOk(z.object({ token: z.string() })),
+  }),
+  async (c) => {
+    const auth = c.get('auth');
+    requireSession(auth);
+    const token = auth.session?.isCurrent ? await offerToken(c.env.DB, auth.session.hash) : null;
+    if (!token) throw conflict('This token was already replaced; use the new one');
+    if (getCookie(c, SESSION_COOKIE) && !c.req.header('Authorization')) setSessionCookie(c, token);
+    return c.json({ token }, 200);
+  },
+);
+
+router.openapi(
+  api({
+    method: 'post',
     path: '/api/v1/auth/logout',
     operationId: 'logout',
-    summary: 'End the current browser session',
+    summary: 'End the current login session',
     tags: ['Auth'],
     mcp: false,
     responses: jsonOk(z.object({ ok: z.boolean() })),
   }),
   async (c) => {
-    const raw = c.req.header('Authorization')?.replace(/^Bearer\s+/i, '') ?? (c.req.raw.headers.get('cookie') ?? '').match(/metrix_session=([^;]+)/)?.[1];
-    if (raw && raw.startsWith('mts_')) await c.env.DB.prepare('DELETE FROM login_sessions WHERE token_hash = ?').bind(await sha256Hex(raw)).run();
+    const { session } = c.get('auth');
+    if (session) await c.env.DB.prepare('DELETE FROM login_sessions WHERE token_hash = ?').bind(session.hash).run();
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
     return c.json({ ok: true }, 200);
   },

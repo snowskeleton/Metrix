@@ -2,9 +2,10 @@
 // project needs no manual `wrangler d1 migrations apply` step.
 import { statements } from './lib/sqlsplit';
 import m0001 from '../../migrations/0001_init.sql';
+import m0002 from '../../migrations/0002_rotating_sessions.sql';
 
 // Add each new file in /migrations here, in order. test/unit/migrations.test.ts fails if one is missing.
-export const MIGRATIONS: [name: string, sql: string][] = [['0001_init', m0001]];
+export const MIGRATIONS: [name: string, sql: string][] = [['0001_init', m0001], ['0002_rotating_sessions', m0002]];
 
 export async function migrate(db: D1Database): Promise<void> {
   await db.prepare('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)').run();
@@ -17,11 +18,16 @@ export async function migrate(db: D1Database): Promise<void> {
   }
   for (const [name, sql] of MIGRATIONS) {
     if (done.has(name)) continue;
-    // Migrations are written to be re-runnable (IF NOT EXISTS), so two isolates racing here is harmless.
-    await db.batch([
-      ...statements(sql).map((s) => db.prepare(s)),
-      db.prepare('INSERT OR IGNORE INTO _migrations (name, applied_at) VALUES (?, ?)').bind(name, Date.now()),
-    ]);
+    try {
+      // A batch is one transaction, so a migration applies as a whole or not at all.
+      await db.batch([
+        ...statements(sql).map((s) => db.prepare(s)),
+        db.prepare('INSERT OR IGNORE INTO _migrations (name, applied_at) VALUES (?, ?)').bind(name, Date.now()),
+      ]);
+    } catch (e) {
+      // ADD COLUMN fails when another isolate got there first. That's only a problem if it didn't finish.
+      if (!(await db.prepare('SELECT 1 AS x FROM _migrations WHERE name = ?').bind(name).first())) throw e;
+    }
   }
 }
 

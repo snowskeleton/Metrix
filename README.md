@@ -55,6 +55,16 @@ curl -H "Authorization: Bearer $TOKEN" "https://your.host/api/v1/apps/<appId>/st
 
 Times in responses are epoch milliseconds. Query parameters take ISO 8601.
 
+### Login sessions
+
+Scripts and agents should use API tokens. Apps where a person signs in can use a login session instead, which can do everything the user can:
+
+1. `POST /api/v1/auth/login` with `email` and `password` returns a session token (`mts_...`). Send it as the bearer token.
+2. About once a day, `POST /api/v1/auth/refresh` returns a replacement. Save it, then use it. The old token stops working a minute after the new one is first used, so a lost answer locks nobody out: keep the old token and refresh again.
+3. `POST /api/v1/auth/logout` ends the session.
+
+A session lasts as long as it's refreshed at least every 90 days. Using a replaced token again ends the session, because it means there are two copies. The web UI works the same way, with the token in an HttpOnly cookie that the server replaces by itself. Changing your password ends all your sessions.
+
 ### MCP
 
 Point any MCP client that supports Streamable HTTP at `https://your.host/mcp` with the header `Authorization: Bearer mtx_...`. For Claude Code:
