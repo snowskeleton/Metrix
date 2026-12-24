@@ -45,13 +45,36 @@ async function main() {
   const setup = await call('POST', '/api/v1/setup', { body: { bootstrapToken: BOOT, email: 'Owner@Example.com', name: 'Owner', password: 'correct horse battery' } });
   check('setup ok', setup.status === 200 && setup.json?.user?.role === 'owner', setup.json);
   check('setup closed', (await call('POST', '/api/v1/setup', { body: { bootstrapToken: BOOT, email: 'b@x.io', password: 'longenoughpw' } })).status === 409);
-  const owner = setup.json.token as string;
+  const owner0 = setup.json.token as string;
 
   check('no auth -> 401', (await call('GET', '/api/v1/me')).status === 401);
   const bad = await call('POST', '/api/v1/auth/login', { body: { email: 'owner@example.com', password: 'wrong password!' } });
   check('bad login 401', bad.status === 401);
   const login = await call('POST', '/api/v1/auth/login', { body: { email: 'owner@example.com', password: 'correct horse battery' } });
   check('login ok, cookie set', login.status === 200 && (login.headers.get('set-cookie') ?? '').includes('HttpOnly'), login.json);
+
+  // ---- rotating sessions ----
+  const refresh = (token?: string, headers?: Record<string, string>) => call('POST', '/api/v1/auth/refresh', { token, headers });
+  const meStatus = async (token: string) => (await call('GET', '/api/v1/me', { token })).status;
+  const t0 = login.json.token as string;
+  const lost = await refresh(t0);
+  check('refresh gives a new token', lost.status === 200 && lost.json?.token?.startsWith('mts_') && lost.json.token !== t0, lost.json);
+  check('old token works until the new one is used', (await meStatus(t0)) === 200);
+  const t1 = (await refresh(t0)).json?.token as string;
+  check('refresh can be repeated when the answer was lost', !!t1 && (await meStatus(t1)) === 200);
+  check('the lost token never works', (await meStatus(lost.json.token)) === 401);
+  check('replaced token finishes requests under way', (await meStatus(t0)) === 200);
+  check('replaced token cannot refresh', (await refresh(t0)).status === 409);
+  const viaCookie = await refresh(undefined, { Cookie: `metrix_session=${t1}` });
+  check('refresh by cookie sets the cookie', (viaCookie.headers.get('set-cookie') ?? '').includes(viaCookie.json?.token), viaCookie.json);
+  check('fresh cookie is left alone', (await call('GET', '/api/v1/me', { headers: { Cookie: `metrix_session=${viaCookie.json.token}` } })).headers.get('set-cookie') === null);
+  check('logout ends the session', (await call('POST', '/api/v1/auth/logout', { token: viaCookie.json.token })).status === 200 && (await meStatus(viaCookie.json.token)) === 401 && (await meStatus(t1)) === 401);
+  const pw = 'correct horse battery';
+  const lostDevice = (await call('POST', '/api/v1/auth/login', { body: { email: 'owner@example.com', password: pw } })).json.token as string;
+  check('changing the password works', (await call('POST', '/api/v1/me/password', { token: owner0, body: { currentPassword: pw, newPassword: pw } })).status === 200);
+  check('changing the password ends every session', (await meStatus(lostDevice)) === 401 && (await meStatus(owner0)) === 401);
+  const owner = (await call('POST', '/api/v1/auth/login', { body: { email: 'owner@example.com', password: pw } })).json.token as string;
+  check('refresh needs a session', (await refresh()).status === 401);
 
   // ---- app + ingest ----
   const app = (await call('POST', '/api/v1/apps', { token: owner, body: { name: 'Test App' } })).json;

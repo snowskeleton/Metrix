@@ -15,6 +15,7 @@
   import Users from './pages/Users.svelte';
   import Tokens from './pages/Tokens.svelte';
   import Audit from './pages/Audit.svelte';
+  import Password from './pages/Password.svelte';
 
   onMount(() => {
     refreshSession();
@@ -61,6 +62,7 @@
       <a href="#/tokens" class:on={r.page === 'tokens'}>API tokens</a>
       {#if can('users:read')}<a href="#/users" class:on={r.page === 'users'}>Users</a>{/if}
       {#if can('audit:read')}<a href="#/audit" class:on={r.page === 'audit'}>Audit log</a>{/if}
+      <a href="#/password" class:on={r.page === 'password'}>Change password</a>
       <div class="foot">
         {session.me.user.email}<br />{session.me.user.role}
         · <button class="link" onclick={logout}>Log out</button><br />
@@ -84,6 +86,7 @@
       {:else if r.page === 'tokens'}<Tokens />
       {:else if r.page === 'users'}<Users />
       {:else if r.page === 'audit'}<Audit />
+      {:else if r.page === 'password'}<Password />
       {:else}<Home />{/if}
     </main>
   </div>

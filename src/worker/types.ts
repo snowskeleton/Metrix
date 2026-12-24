@@ -1,3 +1,5 @@
+import type { SessionInfo } from './lib/session';
+
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
@@ -21,6 +23,8 @@ export interface Auth {
   user: UserRow;
   /** Set when the caller authenticated with an API token. */
   token?: { id: string; scopes: string[]; appId: string | null };
+  /** Set when the caller authenticated with a login session. */
+  session?: SessionInfo;
 }
 
 export type HonoEnv = {

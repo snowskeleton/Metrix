@@ -1,11 +1,15 @@
 import type { Context, MiddlewareHandler } from 'hono';
-import { getCookie } from 'hono/cookie';
+import { getCookie, setCookie } from 'hono/cookie';
 import type { Auth, HonoEnv, UserRow } from '../types';
 import { sha256Hex } from './crypto';
 import { unauthorized } from './http';
+import { findSession, offerToken, ROTATE_AFTER_MS, SESSION_TTL_MS } from './session';
 
 export const SESSION_COOKIE = 'metrix_session';
-export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+
+export function setSessionCookie(c: Context<HonoEnv>, token: string): void {
+  setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure: new URL(c.req.url).protocol === 'https:', sameSite: 'Strict', path: '/', maxAge: SESSION_TTL_MS / 1000 });
+}
 
 function bearer(c: Context): string | null {
   const h = c.req.header('Authorization');
@@ -19,9 +23,9 @@ export async function authenticate(c: Context<HonoEnv>): Promise<Auth> {
   const now = Date.now();
   const raw = bearer(c) ?? getCookie(c, SESSION_COOKIE) ?? null;
   if (!raw) throw unauthorized();
-  const hash = await sha256Hex(raw);
 
   if (raw.startsWith('mtx_')) {
+    const hash = await sha256Hex(raw);
     const t = await db
       .prepare(
         `SELECT t.id, t.scopes, t.app_id, t.expires_at, t.revoked_at,
@@ -37,21 +41,18 @@ export async function authenticate(c: Context<HonoEnv>): Promise<Auth> {
     return { user, token: { id: t.id, scopes: JSON.parse(t.scopes), appId: t.app_id } };
   }
 
-  const s = await db
-    .prepare(
-      `SELECT u.id, u.email, u.name, u.role, u.disabled, u.created_at, s.expires_at
-       FROM login_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
-    )
-    .bind(hash)
-    .first<any>();
-  if (!s || s.disabled || s.expires_at < now) throw unauthorized('Invalid or expired session');
-  const { expires_at: _e, ...user } = s;
-  return { user: user as UserRow };
+  return findSession(db, raw);
 }
 
 /** Attaches `auth` to the context. Permission checks happen in handlers, next to the data they guard. */
 export const authMiddleware: MiddlewareHandler<HonoEnv> = async (c, next) => {
-  c.set('auth', await authenticate(c));
+  const auth = await authenticate(c);
+  c.set('auth', auth);
+  // Browsers get their new token here, as a cookie. Clients using a bearer token ask for theirs at /auth/refresh.
+  if (auth.session?.isCurrent && !bearer(c) && Date.now() - auth.session.rotatedAt > ROTATE_AFTER_MS) {
+    const token = await offerToken(c.env.DB, auth.session.hash, { ifNoneOffered: true });
+    if (token) setSessionCookie(c, token);
+  }
   await next();
 };
 
